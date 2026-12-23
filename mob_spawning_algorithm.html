@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>How Minecraft’s mob spawning algorithm works</title>
+<meta property="og:image" content="https://upload.wikimedia.org/wikipedia/commons/8/89/Arraign%C3%A9e_Blockbench_09.jpg" />
+<meta name="Description" content="How Minecraft’s mob spawning algorithm works">
+
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#16191e;--panel:#0f1115;--line:#2c323b;--text:#cfd4dc;--head:#f3f5f7;--accent:#f0b35a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*,*::before,*::after{box-sizing:inherit}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.65 "Schibsted Grotesk",system-ui,sans-serif}
+main{max-width:46rem;margin:0 auto;padding:3.5rem 1.25rem 5rem}
+h1,h2{color:var(--head);line-height:1.15;text-wrap:balance}
+h1{font-size:clamp(2rem,6vw,3rem);font-weight:800;letter-spacing:-.025em;margin:0 0 2rem}
+h2{font-size:1.4rem;font-weight:600;margin:3rem 0 .75rem}
+code,pre{font-family:"JetBrains Mono",ui-monospace,monospace}
+code{font-size:.88em;color:var(--accent)}
+pre{background:var(--panel);border-left:3px solid var(--accent);padding:1.1rem 1.25rem;overflow-x:auto;font-size:.82rem;line-height:1.6}
+pre code{color:var(--text);font-size:inherit}
+li{margin:.35rem 0}
+li::marker{color:var(--accent)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:.5rem .75rem .5rem 0;border-bottom:1px solid var(--line)}
+th{color:var(--head);font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>How Minecraft’s mob spawning algorithm works</h1>
+<p><img src="https://upload.wikimedia.org/wikipedia/commons/8/89/Arraign%C3%A9e_Blockbench_09.jpg"></p>
+<p>This describes natural spawning in Java Edition. Bedrock Edition uses a different algorithm. The server does not search for good spawn locations. It picks random positions, tests them, and discards the failures, many times per tick.</p>
+
+<h2>The tick loop</h2>
+<pre><code>every game tick (20 per second):
+    chunks = spawn-eligible chunks, shuffled
+    counts = loaded non-persistent mobs, per category
+
+    active = categories whose count is under the global cap
+    drop CREATURE from active unless gameTime % 400 == 0
+
+    for chunk in chunks:
+        for category in active:
+            if a nearby player is under the local cap:
+                spawnInChunk(category, chunk)</code></pre>
+<p>A chunk is eligible when it is entity-ticking and its center is within 128 blocks horizontally of a non-spectator player. Passive animals get a cycle only once every 20 seconds.</p>
+
+<h2>Mob caps</h2>
+<div class="scroll"><table>
+<tr><th>Category</th><th>Base cap</th><th>Instant despawn beyond</th></tr>
+<tr><td>Monster</td><td>70</td><td>128 blocks</td></tr>
+<tr><td>Creature (animals)</td><td>10</td><td>does not despawn</td></tr>
+<tr><td>Ambient (bats)</td><td>15</td><td>128 blocks</td></tr>
+<tr><td>Water creature (squid, dolphins)</td><td>5</td><td>128 blocks</td></tr>
+<tr><td>Underground water creature (glow squid)</td><td>5</td><td>128 blocks</td></tr>
+<tr><td>Axolotls</td><td>5</td><td>128 blocks</td></tr>
+<tr><td>Water ambient (fish)</td><td>20</td><td>64 blocks</td></tr>
+</table></div>
+<p>The global cap scales with loaded area:</p>
+<pre><code>globalCap = baseCap * C / 289</code></pre>
+<p><code>C</code> is the number of distinct chunks in the 17×17 squares around all players. One player gives <code>C = 289</code>, so the cap equals the base cap. Overlapping squares are counted once.</p>
+<p>The local cap applies the base cap to each player, counting mobs near that player. It stops one player’s mobs from using up everyone’s allowance. Because caps are tested before a pack is placed, the final count can overshoot.</p>
+
+<h2>Choosing a position</h2>
+<p>For each chunk and category, the game picks a random <code>x</code> and <code>z</code> inside the chunk. It then picks <code>y</code> uniformly between the bottom of the world (−64 in the Overworld) and just above the highest block in that column. If the chosen block is a full opaque cube, the attempt ends immediately.</p>
+<p>The chance of hitting any one floor is therefore inversely proportional to the column’s height. With the surface at <code>y = 64</code> there are about 130 candidate levels. Digging out the terrain above a mob farm, or building a perimeter down to bedrock, shrinks that range and raises the spawn rate.</p>
+<script async src="//pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script>
+<!-- 728x90 -->
+<ins class="adsbygoogle"
+     style="display:inline-block;width:728px;height:90px"
+     data-ad-client="ca-pub-6354658871288161"
+     data-ad-slot="2045626349"></ins>
+<script>
+(adsbygoogle = window.adsbygoogle || []).push({});
+</script>
+<h2>Pack spawning</h2>
+<pre><code>spawned = 0
+repeat 3 times:                        # up to 3 packs
+    x, z = start.x, start.z            # y never changes
+    type = none
+    attempts = random 1..4
+    for i in 0 .. attempts-1:
+        x += rand(0..5) - rand(0..5)   # triangular, -5..+5
+        z += rand(0..5) - rand(0..5)
+        if too close to a player or world spawn: continue
+        if type is none:
+            type = weighted pick from spawn list at (x, y, z)
+            if nothing can spawn here: break
+            attempts = random type.minGroup..type.maxGroup
+        if any check fails: continue
+        create mob, initialize it, add to world
+        spawned += 1
+        if spawned >= type.maxCluster: return</code></pre>
+<p>A pack holds one species, chosen by weight from the biome’s spawn list. Structures such as Nether fortresses, ocean monuments, swamp huts and pillager outposts override that list. The cluster limit is 4 for most mobs, with exceptions such as 8 for wolves.</p>
+
+<h2>Validation checks</h2>
+<p>A position must pass all of these:</p>
+<ol>
+<li>It is more than 24 blocks from the nearest player and from the world spawn point.</li>
+<li>It is within the category’s despawn radius of a player.</li>
+<li>The species is still in the spawn list at this exact position.</li>
+<li>The placement type fits. Ground mobs need a solid top surface below and no solid block or fluid where they stand. Aquatic mobs need water, and striders need lava.</li>
+<li>Species rules pass, such as difficulty, light, height, biome or sky access.</li>
+<li>The mob’s bounding box is unobstructed.</li>
+<li>The spawn cost budget is not exceeded, in biomes that define one.</li>
+</ol>
+
+<h2>The light test</h2>
+<p>Most Overworld monsters run three tests in order:</p>
+<pre><code>fail if skyLight > random 0..31
+fail if blockLight > 0
+pass if max(blockLight, internalSkyLight) &lt;= random 0..7</code></pre>
+<p><code>skyLight</code> is the stored value from 0 to 15. <code>internalSkyLight</code> is that value after time and weather darkening. In a sealed cave both are 0, so the test always passes. On an open surface at midnight, the first test passes with probability 17/32 and the third with 4/8, about 27% combined.</p>
+<p>In the End, block light must be 0. In the Nether, block light up to 11 is tolerated, and ghasts, magma cubes and hoglins ignore light. Most animals instead require light 9 or higher and a grass block underfoot.</p>
+
+<h2>Spawn costs</h2>
+<p>Soul sand valleys and warped forests limit crowding with a potential field. Each listed mob has a <code>charge</code> and an <code>energy budget</code>:</p>
+<pre><code>potential = newCharge * sum(charge[i] / distance[i])
+allow spawn if potential &lt;= energyBudget</code></pre>
+<p>Nearby mobs raise the potential sharply, which spreads spawns apart.</p>
+
+<h2>Despawning</h2>
+<p>Despawning frees cap space, so it controls spawn throughput as much as spawning does. For a non-persistent monster:</p>
+<ul>
+<li>Beyond 128 blocks from the nearest player, it is removed immediately.</li>
+<li>Between 32 and 128 blocks, once it has been idle for 600 ticks, it has a 1 in 800 chance of removal each tick.</li>
+<li>Within 32 blocks, the idle timer resets and it does not despawn.</li>
+</ul>
+<p>Persistent mobs, such as name-tagged ones, neither despawn nor count toward the cap.</p>
+
+<h2>Spawns outside this loop</h2>
+<p>Spawners, chunk generation, phantoms, patrols, wandering traders, raids and zombie reinforcements use separate code with their own conditions.</p>
+</main>
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6354658871288161"
+     crossorigin="anonymous"></script>
+<!-- responsive2 -->
+<ins class="adsbygoogle"
+     style="display:block"
+     data-ad-client="ca-pub-6354658871288161"
+     data-ad-slot="1619168262"
+     data-ad-format="auto"
+     data-full-width-responsive="true"></ins>
+<script>
+     (adsbygoogle = window.adsbygoogle || []).push({});
+</script>
+
+<script type="text/javascript">
+var sc_project=9411562; 
+var sc_invisible=1; 
+var sc_security="cb2fda34"; 
+var scJsHost = (("https:" == document.location.protocol) ?
+"https://secure." : "http://www.");
+document.write("<sc"+"ript type='text/javascript' src='" +
+scJsHost+
+"statcounter.com/counter/counter.js'></"+"script>");
+</script>
+<noscript><div class="statcounter"><a title="web analytics"
+href="http://statcounter.com/" target="_blank"><img
+class="statcounter"
+src="http://c.statcounter.com/9411562/0/cb2fda34/1/"
+alt="web analytics"></a></div></noscript>
+</body>
+</html>
